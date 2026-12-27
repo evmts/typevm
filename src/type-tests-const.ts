@@ -110,15 +110,26 @@ export type T_sanity_6 = Expect<Equal<RS6['status'], 'ok'>>;
 export const BCS7 = '0x600160041BF3' as const; // 0x01 << 4 -> 0x10
 export type RS7 = ExecuteEvm<typeof BCS7>;
 export type T_sanity_7 = Expect<Equal<RS7['status'], 'ok'>>;
-
+export type T_sanity_7_ret = Expect<Equal<RS7['returnData'], '0x10'>>;
 
 export const BCS9 = '0x60F060041CF3' as const; // 0xF0 >> 4 -> 0x0F
 export type RS9 = ExecuteEvm<typeof BCS9>;
 export type T_sanity_9 = Expect<Equal<RS9['status'], 'ok'>>;
+export type T_sanity_9_ret = Expect<Equal<RS9['returnData'], '0xF'>>;
 
 export const BCS10 = '0x60F060041DF3' as const; // SAR 4 of 0xF0 -> 0x0F
 export type RS10 = ExecuteEvm<typeof BCS10>;
 export type T_sanity_10 = Expect<Equal<RS10['status'], 'ok'>>;
+export type T_sanity_10_ret = Expect<Equal<RS10['returnData'], '0xF'>>;
+
+// Shift counts are full words. At 256 bits only a negative SAR keeps ones.
+type MaxWord = 'FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF';
+export type T_shl_carry = Expect<Equal<ExecuteEvm<'0x600F60011BF3'>['returnData'], '0x1E'>>;
+export type T_shr_carry = Expect<Equal<ExecuteEvm<'0x60F060031CF3'>['returnData'], '0x1E'>>;
+export type T_shl_overflow = Expect<Equal<ExecuteEvm<'0x600260FF1BF3'>['returnData'], '0x0'>>;
+export type T_shl_256 = Expect<Equal<ExecuteEvm<'0x60016101001BF3'>['returnData'], '0x0'>>;
+export type T_shr_256 = Expect<Equal<ExecuteEvm<'0x60FF6101001CF3'>['returnData'], '0x0'>>;
+export type T_sar_256 = Expect<Equal<ExecuteEvm<`0x7F${MaxWord}6101001DF3`>['returnData'], `0x${MaxWord}`>>;
 
 // PC (0x58) stub: returns 0x00
 export const BCS11 = '0x58F3' as const; // PC; RETURN

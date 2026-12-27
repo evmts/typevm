@@ -166,11 +166,8 @@ type HexStringToDigits<S extends string, Acc extends HexDigit[] = []> =
     ? HexStringToDigits<Rest, [...Acc, D]>
     : Acc;
 
-// Join hex digits back to string
-type HexDigitsToString<Digits extends HexDigit[]> =
-  Digits extends [infer H extends HexDigit, ...infer T extends HexDigit[]]
-    ? `${H}${HexDigitsToString<T>}`
-    : '';
+// Use the tail-recursive join for full-width results, including bit shifts.
+type HexDigitsToString<Digits extends HexDigit[]> = JoinHex<Digits>;
 
 // Add two hex digit arrays from right to left with carry
 type AddHexDigitArrays<
@@ -212,13 +209,16 @@ type StringLength<S extends string, Acc extends unknown[] = []> =
     ? StringLength<Rest, [...Acc, unknown]>
     : Acc['length'];
 
-// Take last N characters from string
-type TakeLast<S extends string, N extends number, Acc extends string = '', Count extends unknown[] = []> =
-  Count['length'] extends N
-    ? Acc
-    : S extends `${infer Rest}${infer Last}`
-      ? TakeLast<Rest, N, `${Last}${Acc}`, [...Count, unknown]>
-      : Acc;
+// Adjacent template inferences split off the first character. Keep a
+// sliding window so the result is the suffix even when S is longer than N.
+type TakeLast<S extends string, N extends number, Window extends string[] = []> =
+  S extends `${infer Head}${infer Rest}`
+    ? Window['length'] extends N
+      ? [...Window, Head] extends [unknown, ...infer Tail extends string[]]
+        ? TakeLast<Rest, N, Tail>
+        : never
+      : TakeLast<Rest, N, [...Window, Head]>
+    : JoinHex<Window>;
 
 // Take first N characters from string
 type TakeFirst<S extends string, N extends number, Acc extends string = '', Count extends unknown[] = []> =
@@ -577,7 +577,11 @@ type Mod4Map = { 0: 0; 1: 1; 2: 2; 3: 3; 4: 0; 5: 1; 6: 2; 7: 3; 8: 0; 9: 1; 10:
 
 type NumAdd<A extends number, B extends number> = [...BuildTuple<A>, ...BuildTuple<B>]['length'];
 
-type NibbleShift<S extends string> = NumAdd<Times4Map[DigitVal[LB_H<S>]], Div4Map[DigitVal[LB_L<S>]]>;
+// At or above the word width, the public shift operations return their
+// saturated result instead of wrapping the shift count modulo 256.
+type NibbleShift<S extends string> = HexLT<S, '0x100'> extends true
+  ? NumAdd<Times4Map[DigitVal[LB_H<S>]], Div4Map[DigitVal[LB_L<S>]]>
+  : 64;
 type BitRemainder<S extends string> = Mod4Map[DigitVal[LB_L<S>]];
 
 // Nibble shifts across arrays of 64 hex digits
