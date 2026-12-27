@@ -15,10 +15,27 @@ A TypeScript type-level EVM (Ethereum Virtual Machine) interpreter. Execute EVM 
 - ✅ Step limit protection (256 steps max)
 - ✅ Gas metering with configurable limit
 
-## Example
+## Run the examples
+
+This is a private npm package. Use a local checkout with Git and npm.
+
+```sh
+git clone https://github.com/evmts/typevm.git
+cd typevm
+npm ci --ignore-scripts
+npm run typecheck
+```
+
+A successful check exits with no TypeScript diagnostics. If the Git dependency
+cannot be fetched, check your GitHub access and the Git transport configured
+for this checkout.
+
+Create `src/example.ts` with the following code. Hover over each result in
+your editor to inspect the inferred type, then run `npm run typecheck` again.
+The [type tests](src/type-tests-const.ts) show how to assert the results.
 
 ```typescript
-import type { ExecuteEvm } from 'typescript-evm';
+import type { ExecuteEvm } from './index';
 
 // Execute: PUSH1 0x42, RETURN
 // This pushes 0x42 onto the stack and returns it
@@ -31,7 +48,7 @@ type Result1 = ExecuteEvm<'0x6042F3'>;
 
 // Execute: PUSH1 0x01, PUSH1 0x01, EQ, RETURN
 // Pushes 1 twice, compares for equality, returns result
-type Result2 = ExecuteEvm<'0x600160011415F3'>;
+type Result2 = ExecuteEvm<'0x6001600114F3'>;
 // Result2 = {
 //   status: 'ok';
 //   stack: ['0x01'];
@@ -204,20 +221,6 @@ Notes:
 - No storage persistence or external calls
 - TypeScript's type recursion limits apply
 - Compile times increase with bytecode complexity
-
-## Installation
-
-```bash
-npm install typescript-evm
-```
-
-## Type Checking
-
-Run type checks to verify the type tests:
-
-```bash
-npm run typecheck
-```
 
 ## Use Cases
 

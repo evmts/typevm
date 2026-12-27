@@ -1,5 +1,5 @@
 import type { Expect, Equal } from './type-utils';
-import type { ExecuteEvm } from './evm-types';
+import type { ExecuteEvm } from './index';
 
 // PUSH + RETURN
 export const BC1 = '0x6001F3' as const; // PUSH1 01; RETURN
@@ -29,6 +29,9 @@ export type R5 = ExecuteEvm<typeof BC5>;
 export type R6 = ExecuteEvm<typeof BC6>;
 export type T_const_5_ret = Expect<Equal<R5['returnData'], '0x01'>>;
 export type T_const_6_ret = Expect<Equal<R6['returnData'], '0x00'>>;
+
+// Following EQ with ISZERO flips the result of the README equality example.
+export type T_eq_then_iszero = Expect<Equal<ExecuteEvm<'0x600160011415F3'>['returnData'], '0x00'>>;
 
 // SUB pops the minuend first. Compare words regardless of their encoded width.
 export type T_sub_top_first = Expect<Equal<ExecuteEvm<'0x6002600503600314F3'>['returnData'], '0x01'>>;
