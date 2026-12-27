@@ -627,5 +627,4 @@ export type T15 = Expect<Equal<ExecuteEvm<'0x600A601401F3'>['returnData'], '0x1E
 // ADD with stack underflow
 export type T16 = Expect<Equal<ExecuteEvm<'0x600101F3'>['status'], 'error'>>;
 
-// SUB check: 5 - 3 = 2 using SWAP1
 // Additional opcode tests live in type-tests-const.ts

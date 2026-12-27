@@ -30,6 +30,14 @@ export type R6 = ExecuteEvm<typeof BC6>;
 export type T_const_5_ret = Expect<Equal<R5['returnData'], '0x01'>>;
 export type T_const_6_ret = Expect<Equal<R6['returnData'], '0x00'>>;
 
+// SUB pops the minuend first. Compare words regardless of their encoded width.
+export type T_sub_top_first = Expect<Equal<ExecuteEvm<'0x6002600503600314F3'>['returnData'], '0x01'>>;
+export type T_sub_wrap = Expect<Equal<ExecuteEvm<'0x6005600203F3'>['returnData'], '0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFD'>>;
+export type T_sub_zero = Expect<Equal<ExecuteEvm<'0x60056005035F14F3'>['returnData'], '0x01'>>;
+export type T_sub_underflow = Expect<Equal<ExecuteEvm<'0x600103'>['reason'], 'stack_underflow'>>;
+export type T_eq_padded = Expect<Equal<ExecuteEvm<'0x60AB6100AB14F3'>['returnData'], '0x01'>>;
+export type T_eq_distinct = Expect<Equal<ExecuteEvm<'0x60AB6101AB14F3'>['returnData'], '0x00'>>;
+
 // ISZERO: 0 -> 1, 1 -> 0
 export const BC7 = '0x600015F3' as const; // push 0; iszero; return
 export const BC8 = '0x600115F3' as const; // push 1; iszero; return

@@ -95,7 +95,7 @@ export type IsAllZeros<S extends string> = S extends ''
 
 export type IsZeroHex<S extends string> = IsAllZeros<HexBody<S>>;
 
-export type HexEq<A extends string, B extends string> = Equal<HexBody<A>, HexBody<B>>;
+export type HexEq<A extends string, B extends string> = Equal<TrimHex<A>, TrimHex<B>>;
 
 // Hex arithmetic types
 export type HexDigit = '0' | '1' | '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9' | 'A' | 'B' | 'C' | 'D' | 'E' | 'F';
