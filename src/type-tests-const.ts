@@ -78,34 +78,51 @@ export type T_const_16b_ret = Expect<Equal<R16['returnData'], '0x00'>>;
 export type T_const_17b_ret = Expect<Equal<R17['returnData'], '0x01'>>;
 
 // (Further opcode tests added incrementally in other files)
-// Sanity: NOT, AND, OR, XOR, BYTE produce ok status
+// Bitwise operations must return the expected word.
 export const BCS1 = '0x600019F3' as const; // NOT 0
 export type RS1 = ExecuteEvm<typeof BCS1>;
 export type T_sanity_1 = Expect<Equal<RS1['status'], 'ok'>>;
+export type T_sanity_1_ret = Expect<Equal<RS1['returnData'], '0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF'>>;
 
 export const BCS2 = '0x60F0600F16F3' as const; // AND
 export type RS2 = ExecuteEvm<typeof BCS2>;
 export type T_sanity_2 = Expect<Equal<RS2['status'], 'ok'>>;
+export type T_sanity_2_ret = Expect<Equal<RS2['returnData'], '0x0'>>;
 
 export const BCS3 = '0x60F0600F17F3' as const; // OR
 export type RS3 = ExecuteEvm<typeof BCS3>;
 export type T_sanity_3 = Expect<Equal<RS3['status'], 'ok'>>;
+export type T_sanity_3_ret = Expect<Equal<RS3['returnData'], '0xFF'>>;
 
 export const BCS4 = '0x60F0600F18F3' as const; // XOR
 export type RS4 = ExecuteEvm<typeof BCS4>;
 export type T_sanity_4 = Expect<Equal<RS4['status'], 'ok'>>;
+export type T_sanity_4_ret = Expect<Equal<RS4['returnData'], '0xFF'>>;
 
-export const BCS5 = '0x7F00112233445566778899AABBCCDDEEFF00112233445566778899AABBCCDDEEFFF360001AF3' as const; // BYTE 0
+export const BCS5 = '0x7F00112233445566778899AABBCCDDEEFF00112233445566778899AABBCCDDEEFF60011AF3' as const; // BYTE 1
 export type RS5 = ExecuteEvm<typeof BCS5>;
 export type T_sanity_5 = Expect<Equal<RS5['status'], 'ok'>>;
+export type T_sanity_5_ret = Expect<Equal<RS5['returnData'], '0x11'>>;
 
 // SIGNEXTEND basic cases
-export const BCS6 = '0x600060800BF3' as const; // signextend(0, 0x80) -> ...FF80
+export const BCS6 = '0x608060000BF3' as const; // signextend(0, 0x80) -> ...FF80
 export type RS6 = ExecuteEvm<typeof BCS6>;
 export type T_sanity_6 = Expect<Equal<RS6['status'], 'ok'>>;
+export type T_sanity_6_ret = Expect<Equal<RS6['returnData'], '0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF80'>>;
 
+// Overlapping operands distinguish OR from XOR. BYTE counts from the high end.
+export type T_and_overlap = Expect<Equal<ExecuteEvm<'0x60F060AA16F3'>['returnData'], '0xA0'>>;
+export type T_or_overlap = Expect<Equal<ExecuteEvm<'0x60F060AA17F3'>['returnData'], '0xFA'>>;
+export type T_xor_overlap = Expect<Equal<ExecuteEvm<'0x60F060AA18F3'>['returnData'], '0x5A'>>;
+export type T_and_mixed = Expect<Equal<ExecuteEvm<'0x61123460F016F3'>['returnData'], '0x30'>>;
+export type T_or_mixed = Expect<Equal<ExecuteEvm<'0x608361889817F3'>['returnData'], '0x889B'>>;
+export type T_xor_mixed = Expect<Equal<ExecuteEvm<'0x618898608318F3'>['returnData'], '0x881B'>>;
+export type T_add_mixed = Expect<Equal<ExecuteEvm<'0x61FFFF600101F3'>['returnData'], '0x10000'>>;
+export type T_add_double_carry = Expect<Equal<ExecuteEvm<'0x60FF60FF01F3'>['returnData'], '0x1FE'>>;
+export type T_byte_last = Expect<Equal<ExecuteEvm<'0x60AB601F1AF3'>['returnData'], '0xAB'>>;
+export type T_byte_past_end = Expect<Equal<ExecuteEvm<'0x60AB60201AF3'>['returnData'], '0x00'>>;
+export type T_byte_wide_index = Expect<Equal<ExecuteEvm<'0x60AB61011F1AF3'>['returnData'], '0x00'>>;
 
-// AND/OR/XOR basic cases
 // SHL/SHR/SAR small checks
 export const BCS7 = '0x600160041BF3' as const; // 0x01 << 4 -> 0x10
 export type RS7 = ExecuteEvm<typeof BCS7>;

@@ -147,18 +147,14 @@ type AddHexDigitWithCarry<A extends HexDigit, B extends HexDigit, Carry extends 
     : LookupHexAdd<A, B> extends [infer C extends 0 | 1, infer R extends HexDigit]
       ? C extends 0
         ? LookupHexAdd<R, '1'>  // Add carry to result
-        : [1, R]  // Already has carry, keep it
+        : [1, LookupHexAdd<R, '1'>[1]]  // Preserve carry-out and still add carry-in.
       : never;
 
-// Pad hex string to length with leading zeros
-type PadHexLeft<S extends string, TargetLen extends number, Acc extends unknown[] = []> =
-  Acc['length'] extends TargetLen
+// Count the actual digits already present. A longer word needs no padding.
+type PadHexLeft<S extends string, TargetLen extends number> =
+  HexStringToDigits<S> extends [...BuildTuple<TargetLen>, ...unknown[]]
     ? S
-    : S extends `${infer _}${infer Rest}`
-      ? Rest extends ''
-        ? PadHexLeft<`0${S}`, TargetLen, [...Acc, unknown]>
-        : PadHexLeft<S, TargetLen, [...Acc, unknown]>
-      : PadHexLeft<`0${S}`, TargetLen, [...Acc, unknown]>;
+    : PadHexLeft<`0${S}`, TargetLen>;
 
 // Split hex string into array of single hex digits
 type HexStringToDigits<S extends string, Acc extends HexDigit[] = []> =
@@ -195,13 +191,9 @@ type TrimLeadingZeros<S extends string> =
         : TrimLeadingZeros<Rest>
       : S;
 
-// Get max length
+// Compare lengths independently of the literal digits in each operand.
 type MaxLength<A extends unknown[], B extends unknown[]> =
-  A['length'] extends B['length']
-    ? A['length']
-    : A extends [...B, ...unknown[]]
-      ? A['length']
-      : B['length'];
+  A extends [...BuildTuple<B['length']>, ...unknown[]] ? A['length'] : B['length'];
 
 // Helper to get string length as number
 type StringLength<S extends string, Acc extends unknown[] = []> =
@@ -446,16 +438,19 @@ type HexBodyToBytes<S extends string, Acc extends string[] = []> =
     ? HexBodyToBytes<R, [...Acc, `${A}${B}`]>
     : Acc;
 
+// An index outside 0..31 returns zero. Do not pass never to the tuple lookup.
 export type ByteAtHex<Index extends string, Word extends string> =
-  ParseByteIndex<Index> extends infer I extends number
-    ? HexBody<PadToU256Body<Word>> extends infer Body extends string
-      ? HexBodyToBytes<Body> extends infer Bytes extends string[]
-        ? At<Bytes, I> extends infer Pair extends string
-          ? `0x${TrimLeadingZeros<Pair>}`
+  [ParseByteIndex<Index>] extends [never]
+    ? '0x00'
+    : ParseByteIndex<Index> extends infer I extends number
+      ? HexBody<PadToU256Body<Word>> extends infer Body extends string
+        ? HexBodyToBytes<Body> extends infer Bytes extends string[]
+          ? At<Bytes, I> extends infer Pair extends string
+            ? `0x${TrimLeadingZeros<Pair>}`
+            : '0x00'
           : '0x00'
         : '0x00'
-      : '0x00'
-    : '0x00';
+      : '0x00';
 
 // SIGNEXTEND helpers (index 0 = least-significant byte)
 type IndexToPos<I extends number> =
