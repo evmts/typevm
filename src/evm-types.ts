@@ -1,4 +1,4 @@
-import type { At, Expect, Equal, JoinHex, NormalizeHex, SplitAt, IsZeroHex, HexEq, AddHex, BuildTuple, NotHex, HexLT, HexGT, HexSLT, HexSGT, SubHex, AndHex, OrHex, XorHex, ByteAtHex, SignExtendHex, ShlHex, ShrHex, SarHex, ModHex, DivHex, ArrayLengthToHex } from './type-utils';
+import type { At, Expect, Equal, JoinHex, NormalizeHex, SplitAt, IsZeroHex, HexEq, AddHex, BuildTuple, NotHex, HexLT, HexGT, HexSLT, HexSGT, SubHex, AndHex, OrHex, XorHex, ByteAtHex, SignExtendHex, ShlHex, ShrHex, SarHex, ModHex, DivHex, MulHex, HexDigit, ArrayLengthToHex } from './type-utils';
 import type { Keccak256 } from 'cryptoscript';
 
 // Opcode maps
@@ -41,14 +41,17 @@ export type SwapN<Op extends string> = Op extends keyof SwapIndexMap
 type DecMap = { 1: 0; 2: 1; 3: 2; 4: 3; 5: 4; 6: 5; 7: 6; 8: 7; 9: 8; 10: 9; 11: 10; 12: 11; 13: 12; 14: 13; 15: 14; 16: 15 };
 type Dec<N extends number> = N extends keyof DecMap ? DecMap[N] : never;
 
-// Hex parsing to byte array
-export type HexToBytes<S extends string, R extends string[] = []> = NormalizeHex<S> extends infer N extends string
-  ? N extends ''
-    ? R
-    : N extends `${infer A}${infer B}${infer Rest}`
-    ? HexToBytes<Rest, [...R, `${A}${B}`]>
-    : R
-  : R;
+// Strip one optional prefix. Validate all bytes, including PUSH data and
+// bytes following a halt, before allowing any instruction to run.
+type InputDigit = HexDigit | Lowercase<HexDigit>;
+type ParseBytes<S extends string, R extends string[]> = S extends ''
+  ? R
+  : S extends `${infer A extends InputDigit}${infer B extends InputDigit}${infer Rest}`
+    ? ParseBytes<Rest, [...R, Uppercase<`${A}${B}`>]>
+    : never;
+
+export type HexToBytes<S extends string, R extends string[] = []> =
+  S extends `0x${infer Body}` | `0X${infer Body}` ? ParseBytes<Body, R> : ParseBytes<S, R>;
 
 // Utilities for manipulating stacks where the first element is the top of stack
 export type Top<S extends unknown[]> = S extends [infer H, ...unknown[]] ? H : never;
@@ -198,12 +201,20 @@ type ParseMemSize<S extends string> =
     : NormalizeHex<S> extends '20' ? 32
     : 0;
 
+type ArithmeticOp = '01' | '02' | '03' | '04' | '06';
+type Arithmetic<Op extends ArithmeticOp, A extends string, B extends string> =
+  Op extends '01' ? AddHex<A, B> :
+  Op extends '02' ? MulHex<A, B> :
+  Op extends '03' ? SubHex<A, B> :
+  Op extends '04' ? DivHex<A, B> :
+  ModHex<A, B>;
+
 // Gas schedule (approximate, configurable via generic gas limit only)
 // Values chosen to reflect typical EVM costs for implemented ops.
 type GasCostFor<Op extends string> =
   Op extends '00' // STOP
     ? 0
-    : Op extends '01' | '02' | '03' | '04' | '06' // ADD, SUB, MOD
+    : Op extends ArithmeticOp
     ? 3
     : Op extends '20' // SHA3/KECCAK256
     ? 30
@@ -342,7 +353,7 @@ export type Exec<
       : ExecErrGas<'out_of_gas', Stack, Memory, Storage, GasUsed, GasLimit>
     : Op extends 'F3' // RETURN
     ? CanAfford<GasUsed, GasCostFor<'F3'>, GasLimit> extends true
-      ? ExecOkGas<Stack, Memory, Storage, Top<Stack> extends string ? Top<Stack> : null, Charge<GasUsed, GasCostFor<'F3'>>, GasLimit>
+      ? ExecOkGas<Stack, Memory, Storage, Stack extends [infer Value extends string, ...string[]] ? Value : null, Charge<GasUsed, GasCostFor<'F3'>>, GasLimit>
       : ExecErrGas<'out_of_gas', Stack, Memory, Storage, GasUsed, GasLimit>
     : Op extends '50' // POP
     ? CanAfford<GasUsed, GasCostFor<'50'>, GasLimit> extends true
@@ -374,29 +385,11 @@ export type Exec<
         ? Exec<Rest, Push<S2, SignExtendHex<Index, Value>>, Memory, Storage, [...Steps, 1], Charge<GasUsed, GasCostFor<'0B'>>, GasLimit, Context>
         : ExecErrGas<'stack_underflow', Stack, Memory, Storage, Charge<GasUsed, GasCostFor<'0B'>>, GasLimit>
       : ExecErrGas<'out_of_gas', Stack, Memory, Storage, GasUsed, GasLimit>
-    : Op extends '01' // ADD
-    ? CanAfford<GasUsed, GasCostFor<'01'>, GasLimit> extends true
+    : Op extends ArithmeticOp
+    ? CanAfford<GasUsed, GasCostFor<Op>, GasLimit> extends true
       ? Stack extends [infer A extends string, infer B extends string, ...infer S2 extends string[]]
-        ? Exec<Rest, Push<S2, AddHex<A, B>>, Memory, Storage, [...Steps, 1], Charge<GasUsed, GasCostFor<'01'>>, GasLimit, Context>
-        : ExecErrGas<'stack_underflow', Stack, Memory, Storage, Charge<GasUsed, GasCostFor<'01'>>, GasLimit>
-      : ExecErrGas<'out_of_gas', Stack, Memory, Storage, GasUsed, GasLimit>
-    : Op extends '03' // SUB
-    ? CanAfford<GasUsed, GasCostFor<'01'>, GasLimit> extends true
-      ? Stack extends [infer A extends string, infer B extends string, ...infer S2 extends string[]]
-        ? Exec<Rest, Push<S2, SubHex<A, B>>, Memory, Storage, [...Steps, 1], Charge<GasUsed, GasCostFor<'01'>>, GasLimit, Context>
-        : ExecErrGas<'stack_underflow', Stack, Memory, Storage, Charge<GasUsed, GasCostFor<'01'>>, GasLimit>
-      : ExecErrGas<'out_of_gas', Stack, Memory, Storage, GasUsed, GasLimit>
-    : Op extends '04' // DIV
-    ? CanAfford<GasUsed, GasCostFor<'04'>, GasLimit> extends true
-      ? Stack extends [infer A extends string, infer B extends string, ...infer S2 extends string[]]
-        ? Exec<Rest, Push<S2, DivHex<A, B>>, Memory, Storage, [...Steps, 1], Charge<GasUsed, GasCostFor<'04'>>, GasLimit, Context>
-        : ExecErrGas<'stack_underflow', Stack, Memory, Storage, Charge<GasUsed, GasCostFor<'04'>>, GasLimit>
-      : ExecErrGas<'out_of_gas', Stack, Memory, Storage, GasUsed, GasLimit>
-    : Op extends '06' // MOD
-    ? CanAfford<GasUsed, GasCostFor<'06'>, GasLimit> extends true
-      ? Stack extends [infer A extends string, infer B extends string, ...infer S2 extends string[]]
-        ? Exec<Rest, Push<S2, ModHex<A, B>>, Memory, Storage, [...Steps, 1], Charge<GasUsed, GasCostFor<'06'>>, GasLimit, Context>
-        : ExecErrGas<'stack_underflow', Stack, Memory, Storage, Charge<GasUsed, GasCostFor<'06'>>, GasLimit>
+        ? Exec<Rest, Push<S2, Arithmetic<Op, A, B>>, Memory, Storage, [...Steps, 1], Charge<GasUsed, GasCostFor<Op>>, GasLimit, Context>
+        : ExecErrGas<'stack_underflow', Stack, Memory, Storage, Charge<GasUsed, GasCostFor<Op>>, GasLimit>
       : ExecErrGas<'out_of_gas', Stack, Memory, Storage, GasUsed, GasLimit>
     : Op extends '10' // LT
     ? CanAfford<GasUsed, GasCostFor<'10'>, GasLimit> extends true
@@ -584,7 +577,11 @@ export type ExecuteEvm<
   Hex extends string,
   GasLimit extends number = 1000,
   Context extends EvmContext = DefaultContext
-> = Exec<HexToBytes<NormalizeHex<Hex>>, [], [], {}, [], [], GasLimit, Context>;
+> = Hex extends string
+  ? [HexToBytes<Hex>] extends [never]
+    ? ExecErrGas<'invalid_bytecode', [], [], {}, [], GasLimit>
+    : Exec<HexToBytes<Hex>, [], [], {}, [], [], GasLimit, Context>
+  : never;
 
 // Type tests (compile-time only)
 export type T1 = Expect<Equal<ExecuteEvm<'0x60016002F3'>['status'], 'ok'>>;

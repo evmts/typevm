@@ -87,6 +87,29 @@ type Result6 = ExecuteEvm<'0x6000600020F3'>;  // PUSH1 0x00, PUSH1 0x00, SHA3, R
 // }
 ```
 
+## Bytecode and arithmetic
+
+`ExecuteEvm` accepts pairs of hexadecimal digits in either case, with an
+optional leading `0x` or `0X`. An odd digit count, a second prefix or a
+non-hexadecimal digit now produces `invalid_bytecode` before any gas is
+charged. The low-level `HexToBytes` helper yields `never` for those inputs.
+A valid PUSH instruction missing operand bytes still produces
+`bytecode_truncated`. RETURN gives the top stack value or `null` on an empty
+stack.
+
+For DIV and MOD, push the divisor first and the dividend last. Both opcodes
+return `0x00` for a zero divisor. MUL wraps its product to 256 bits.
+These operations now process at most 64 hexadecimal digits per word, so
+quotients and multipliers above 256 no longer produce partial results.
+The 256-step execution limit still applies to the program.
+
+```typescript
+type Product = ExecuteEvm<'0x6003600402F3', 9>['returnData']; // '0xC'
+type TooLittleGas = ExecuteEvm<'0x6003600402F3', 8>['reason']; // 'out_of_gas'
+type Quotient = ExecuteEvm<'0x600161010104F3'>['returnData']; // '0x101'
+type Remainder = ExecuteEvm<'0x6003600A06F3'>['returnData']; // '0x1'
+```
+
 ## Benchmark type checking
 
 After `npm ci --ignore-scripts`, run `npm run bench` from the repository root.

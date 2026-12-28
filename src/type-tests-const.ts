@@ -1,11 +1,28 @@
-import type { Expect, Equal } from './type-utils';
-import type { Exec, ExecuteEvm } from './index';
+import type { Expect, Equal, DivHex, ModHex, MulHex } from './type-utils';
+import type { Exec, ExecuteEvm, HexToBytes } from './index';
 
 // PUSH + RETURN
 export const BC1 = '0x6001F3' as const; // PUSH1 01; RETURN
 export type R1 = ExecuteEvm<typeof BC1>; 
 export type T_const_1_status = Expect<Equal<R1['status'], 'ok'>>;
 export type T_const_1_ret = Expect<Equal<R1['returnData'], '0x01'>>;
+
+// A successful empty RETURN has a usable value even after a POP.
+type EmptyReturn = Expect<Equal<ExecuteEvm<'0xF3'>['returnData'], null>>;
+type ReturnAfterPop = Expect<Equal<ExecuteEvm<'0x5F50F3'>['returnData'], null>>;
+type NonemptyReturn = Expect<Equal<ExecuteEvm<'0x5FF3'>['returnData'], '0x00'>>;
+
+type InvalidBytes = Expect<Equal<HexToBytes<'0x60GGF3'>, never>>;
+type InputBytes = Expect<Equal<HexToBytes<'0X60aBf3'>, ['60', 'AB', 'F3']>>;
+type OddHex = Expect<Equal<ExecuteEvm<'0x6001F'>['reason'], 'invalid_bytecode'>>;
+type InvalidPushData = Expect<Equal<ExecuteEvm<'0x60GGF3'>['reason'], 'invalid_bytecode'>>;
+type EmbeddedPrefix = Expect<Equal<ExecuteEvm<'0x60010xF3'>['reason'], 'invalid_bytecode'>>;
+type DoublePrefix = Expect<Equal<ExecuteEvm<'0X0x6001F3'>['reason'], 'invalid_bytecode'>>;
+type InvalidAfterStop = Expect<Equal<ExecuteEvm<'0x00GG'>['reason'], 'invalid_bytecode'>>;
+type NoParseGas = Expect<Equal<ExecuteEvm<'0x6001F'>['gasUsed'], 0>>;
+type NoParseStack = Expect<Equal<ExecuteEvm<'0x6001F'>['stack'], []>>;
+type MixedCase = Expect<Equal<ExecuteEvm<'0X60aBf3'>['returnData'], '0xAB'>>;
+type NoPrefix = Expect<Equal<ExecuteEvm<'60abF3'>['returnData'], '0xAB'>>;
 
 // PUSH, PUSH, SWAP1, RETURN -> top becomes first pushed
 export const BC2 = '0x6001600290F3' as const;
@@ -70,9 +87,11 @@ export type T_const_12_status = Expect<Equal<R12['status'], 'error'>>;
 export type T_const_12_reason = Expect<Equal<R12['reason'], 'invalid'>>;
 
 // Truncated PUSH (PUSH2 but only one byte provided) -> error
-export const BC13 = '0x61F3' as const; // PUSH2 <missing 2 bytes>
+export const BC13 = '0x61F3' as const; // PUSH2 <missing one byte>
 export type R13 = ExecuteEvm<typeof BC13>;
 export type T_const_13_status = Expect<Equal<R13['status'], 'error'>>;
+type TruncatedPush = Expect<Equal<R13['reason'], 'bytecode_truncated'>>;
+type TruncatedGas = Expect<Equal<R13['gasUsed'], 3>>;
 
 // LT and GT
 export const BC14 = '0x6001600210F3' as const; // 1 < 2 -> 0 (false)
@@ -333,40 +352,40 @@ export type R_CALLVALUE_1 = ExecuteEvm<typeof BC_CALLVALUE_1>;
 export type T_callvalue_1_status = Expect<Equal<R_CALLVALUE_1['status'], 'ok'>>;
 export type T_callvalue_1_ret = Expect<Equal<R_CALLVALUE_1['returnData'], '0x00'>>;
 
-// // MUL (0x02) - multiplication operation
-// // Test 1: 3 * 4 = 12 (0x03 * 0x04 = 0x0C)
-// export const BC_MUL_1 = '0x6003600402F3' as const; // PUSH1 03; PUSH1 04; MUL; RETURN
-// export type R_MUL_1 = ExecuteEvm<typeof BC_MUL_1>;
-// export type T_mul_1_status = Expect<Equal<R_MUL_1['status'], 'ok'>>;
-// export type T_mul_1_ret = Expect<Equal<R_MUL_1['returnData'], '0xC'>>;
-// 
-// // Test 2: 0xFF * 2 = 510 (0x1FE)
-// export const BC_MUL_2 = '0x60FF600202F3' as const; // PUSH1 FF; PUSH1 02; MUL; RETURN
-// export type R_MUL_2 = ExecuteEvm<typeof BC_MUL_2>;
-// export type T_mul_2_status = Expect<Equal<R_MUL_2['status'], 'ok'>>;
-// export type T_mul_2_ret = Expect<Equal<R_MUL_2['returnData'], '0x1FE'>>;
-// 
-// // Test 3: Stack underflow
-// export const BC_MUL_3 = '0x600102F3' as const; // PUSH1 01; MUL; RETURN (only 1 item on stack)
-// export type R_MUL_3 = ExecuteEvm<typeof BC_MUL_3>;
-// export type T_mul_3_status = Expect<Equal<R_MUL_3['status'], 'error'>>;
-// export type T_mul_3_reason = Expect<Equal<R_MUL_3['reason'], 'stack_underflow'>>;
-// 
-// // DIV (0x04) - integer division operation
-// // Test 1: 12 / 3 = 4 (0x0C / 0x03 = 0x04)
-// export const BC_DIV_1 = '0x600C600304F3' as const; // PUSH1 0C; PUSH1 03; DIV; RETURN
-// export type R_DIV_1 = ExecuteEvm<typeof BC_DIV_1>;
-// export type T_div_1_status = Expect<Equal<R_DIV_1['status'], 'ok'>>;
-// export type T_div_1_ret = Expect<Equal<R_DIV_1['returnData'], '0x4'>>;
-//
-// // Test 2: 10 / 3 = 3 (0x0A / 0x03 = 0x03)
-// export const BC_DIV_2 = '0x600A600304F3' as const; // PUSH1 0A; PUSH1 03; DIV; RETURN
-// export type R_DIV_2 = ExecuteEvm<typeof BC_DIV_2>;
-// export type T_div_2_status = Expect<Equal<R_DIV_2['status'], 'ok'>>;
-// export type T_div_2_ret = Expect<Equal<R_DIV_2['returnData'], '0x3'>>;
+// MUL (0x02) - multiplication operation
+// Test 1: 3 * 4 = 12 (0x03 * 0x04 = 0x0C)
+export const BC_MUL_1 = '0x6003600402F3' as const; // PUSH1 03; PUSH1 04; MUL; RETURN
+export type R_MUL_1 = ExecuteEvm<typeof BC_MUL_1>;
+export type T_mul_1_status = Expect<Equal<R_MUL_1['status'], 'ok'>>;
+export type T_mul_1_ret = Expect<Equal<R_MUL_1['returnData'], '0xC'>>;
+
+// Test 2: 0xFF * 2 = 510 (0x1FE)
+export const BC_MUL_2 = '0x60FF600202F3' as const; // PUSH1 FF; PUSH1 02; MUL; RETURN
+export type R_MUL_2 = ExecuteEvm<typeof BC_MUL_2>;
+export type T_mul_2_status = Expect<Equal<R_MUL_2['status'], 'ok'>>;
+export type T_mul_2_ret = Expect<Equal<R_MUL_2['returnData'], '0x1FE'>>;
+
+// Test 3: Stack underflow
+export const BC_MUL_3 = '0x600102F3' as const; // PUSH1 01; MUL; RETURN (only 1 item on stack)
+export type R_MUL_3 = ExecuteEvm<typeof BC_MUL_3>;
+export type T_mul_3_status = Expect<Equal<R_MUL_3['status'], 'error'>>;
+export type T_mul_3_reason = Expect<Equal<R_MUL_3['reason'], 'stack_underflow'>>;
+
+// DIV (0x04) - integer division operation
+// Test 1: 12 / 3 = 4 (0x0C / 0x03 = 0x04)
+export const BC_DIV_1 = '0x6003600C04F3' as const; // PUSH1 03; PUSH1 0C; DIV; RETURN
+export type R_DIV_1 = ExecuteEvm<typeof BC_DIV_1>;
+export type T_div_1_status = Expect<Equal<R_DIV_1['status'], 'ok'>>;
+export type T_div_1_ret = Expect<Equal<R_DIV_1['returnData'], '0x4'>>;
+
+// Test 2: 10 / 3 = 3 (0x0A / 0x03 = 0x03)
+export const BC_DIV_2 = '0x6003600A04F3' as const; // PUSH1 03; PUSH1 0A; DIV; RETURN
+export type R_DIV_2 = ExecuteEvm<typeof BC_DIV_2>;
+export type T_div_2_status = Expect<Equal<R_DIV_2['status'], 'ok'>>;
+export type T_div_2_ret = Expect<Equal<R_DIV_2['returnData'], '0x3'>>;
 
 // Test 3: 5 / 0 = 0 (division by zero)
-export const BC_DIV_3 = '0x6005600004F3' as const; // PUSH1 05; PUSH1 00; DIV; RETURN
+export const BC_DIV_3 = '0x6000600504F3' as const; // PUSH1 00; PUSH1 05; DIV; RETURN
 export type R_DIV_3 = ExecuteEvm<typeof BC_DIV_3>;
 export type T_div_3_status = Expect<Equal<R_DIV_3['status'], 'ok'>>;
 export type T_div_3_ret = Expect<Equal<R_DIV_3['returnData'], '0x00'>>;
@@ -376,6 +395,37 @@ export const BC_DIV_4 = '0x600104F3' as const; // PUSH1 01; DIV; RETURN (only 1 
 export type R_DIV_4 = ExecuteEvm<typeof BC_DIV_4>;
 export type T_div_4_status = Expect<Equal<R_DIV_4['status'], 'error'>>;
 export type T_div_4_reason = Expect<Equal<R_DIV_4['reason'], 'stack_underflow'>>;
+
+// Exact and insufficient budgets, including the pre-MUL stack on failed charge.
+type MulExact = ExecuteEvm<typeof BC_MUL_1, 9>;
+type MulShort = ExecuteEvm<typeof BC_MUL_1, 8>;
+type MulProduct = Expect<Equal<MulExact['returnData'], '0xC'>>;
+type MulGas = Expect<Equal<MulExact['gasUsed'], 9>>;
+type MulBudget = Expect<Equal<MulShort['reason'], 'out_of_gas'>>;
+type MulUncharged = Expect<Equal<MulShort['gasUsed'], 6>>;
+type MulIntact = Expect<Equal<MulShort['stack'], ['0x04', '0x03']>>;
+type MulUnderflowCharge = Expect<Equal<R_MUL_3['gasUsed'], 6>>;
+
+// The top of the stack is the dividend. Cover both sides of the old 256-step cutoff.
+type Div255 = Expect<Equal<ExecuteEvm<'0x600160FF04F3'>['returnData'], '0xFF'>>;
+type Div256 = Expect<Equal<ExecuteEvm<'0x600161010004F3'>['returnData'], '0x100'>>;
+type Div257 = Expect<Equal<ExecuteEvm<'0x600161010104F3'>['returnData'], '0x101'>>;
+type Mod255 = Expect<Equal<ExecuteEvm<'0x600160FF06F3'>['returnData'], '0x00'>>;
+type Mod256 = Expect<Equal<ExecuteEvm<'0x600161010006F3'>['returnData'], '0x00'>>;
+type Mod257 = Expect<Equal<ExecuteEvm<'0x600161010106F3'>['returnData'], '0x00'>>;
+type ModZero = Expect<Equal<ExecuteEvm<'0x6000600506F3'>['returnData'], '0x00'>>;
+type ModRemainder = Expect<Equal<ExecuteEvm<'0x6003600A06F3'>['returnData'], '0x1'>>;
+type ModUnderflow = Expect<Equal<ExecuteEvm<'0x600106'>['reason'], 'stack_underflow'>>;
+type DivLarge = Expect<Equal<DivHex<'0x0304', '0x03'>, '0x101'>>;
+type ModLarge = Expect<Equal<ModHex<'0x0304', '0x03'>, '0x1'>>;
+type DivSmaller = Expect<Equal<DivHex<'0x1', '0x0100'>, '0x00'>>;
+type DivAllDigits = Expect<Equal<DivHex<MaxWord, '0x03'>, '0x5555555555555555555555555555555555555555555555555555555555555555'>>;
+type DivWide = Expect<Equal<DivHex<MaxWord, MaxWord>, '0x1'>>;
+type ModWide = Expect<Equal<ModHex<MaxWord, MaxWord>, '0x00'>>;
+type MulLarge = Expect<Equal<MulHex<'0x0101', '0x0101'>, '0x10201'>>;
+type MulZero = Expect<Equal<MulHex<MaxWord, '0x00'>, '0x00'>>;
+type MulWide = Expect<Equal<MulHex<MaxWord, MaxWord>, '0x1'>>;
+type MulWrap = Expect<Equal<MulHex<MaxWord, '0x02'>, '0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFE'>>;
 
 // SHA3/KECCAK256 (0x20) tests
 // Test 1: SHA3 of empty input (offset=0, size=0)

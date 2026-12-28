@@ -165,22 +165,6 @@ type HexStringToDigits<S extends string, Acc extends HexDigit[] = []> =
 // Use the tail-recursive join for full-width results, including bit shifts.
 type HexDigitsToString<Digits extends HexDigit[]> = JoinHex<Digits>;
 
-// Add two hex digit arrays from right to left with carry
-type AddHexDigitArrays<
-  A extends HexDigit[],
-  B extends HexDigit[],
-  Carry extends 0 | 1 = 0,
-  Acc extends HexDigit[] = []
-> = A extends [...infer RestA extends HexDigit[], infer LastA extends HexDigit]
-  ? B extends [...infer RestB extends HexDigit[], infer LastB extends HexDigit]
-    ? AddHexDigitWithCarry<LastA, LastB, Carry> extends [infer NewCarry extends 0 | 1, infer Result extends HexDigit]
-      ? AddHexDigitArrays<RestA, RestB, NewCarry, [Result, ...Acc]>
-      : never
-    : never
-  : Carry extends 1
-    ? ['1', ...Acc]  // Overflow carry
-    : Acc;
-
 // Remove leading zeros
 type TrimLeadingZeros<S extends string> =
   S extends '0'
@@ -230,31 +214,37 @@ export type WrapU256<S extends string> =
         : TakeLast<S, 64>  // More than 64, take last 64
     : never;
 
-// Main add function for hex strings (assumes normalized uppercase hex without 0x prefix)
+// Process low digits first without building and repeatedly padding tuples.
+type ReverseHex<S extends string, Acc extends string = ''> =
+  S extends `${infer D extends HexDigit}${infer Rest}` ? ReverseHex<Rest, `${D}${Acc}`> : Acc;
+type Column<S extends string> =
+  S extends `${infer D extends HexDigit}${infer Rest}` ? [D, Rest] : ['0', ''];
+
+// A - B is A + ~B + 1 at the wider operand's width. In subtraction mode
+// the final carry indicates whether the result is nonnegative.
+type SumColumns<
+  A extends string,
+  B extends string,
+  Subtract extends Bit = 0,
+  Carry extends Bit = Subtract,
+  Sum extends string = ''
+> = `${A}${B}` extends ''
+  ? [Carry, Sum]
+  : Column<A> extends [infer X extends HexDigit, infer RestA extends string]
+    ? Column<B> extends [infer Y extends HexDigit, infer RestB extends string]
+      ? AddHexDigitWithCarry<X, Subtract extends 1 ? DigitNot<Y> : Y, Carry> extends
+          [infer NewCarry extends Bit, infer D extends HexDigit]
+        ? SumColumns<RestA, RestB, Subtract, NewCarry, `${D}${Sum}`>
+        : never
+      : never
+    : never;
+
 type AddHexRaw<A extends string, B extends string> =
-  A extends ''
-    ? B extends '' ? '00' : B
-    : B extends ''
-      ? A
-      : HexStringToDigits<A> extends infer ADigits extends HexDigit[]
-        ? HexStringToDigits<B> extends infer BDigits extends HexDigit[]
-          ? MaxLength<ADigits, BDigits> extends infer MaxLen extends number
-            ? PadHexLeft<A, MaxLen> extends infer PaddedA extends string
-              ? PadHexLeft<B, MaxLen> extends infer PaddedB extends string
-                ? HexStringToDigits<PaddedA> extends infer PaddedADigits extends HexDigit[]
-                  ? HexStringToDigits<PaddedB> extends infer PaddedBDigits extends HexDigit[]
-                    ? AddHexDigitArrays<PaddedADigits, PaddedBDigits> extends infer ResultDigits extends HexDigit[]
-                      ? HexDigitsToString<ResultDigits> extends infer ResultStr extends string
-                        ? TrimLeadingZeros<ResultStr>
-                        : never
-                      : never
-                    : never
-                  : never
-                : never
-              : never
-            : never
-          : never
-        : never;
+  A extends '' ? B extends '' ? '00' : B
+  : B extends '' ? A
+  : SumColumns<ReverseHex<A>, ReverseHex<B>> extends [infer Carry extends Bit, infer Sum extends string]
+    ? Carry extends 1 ? `1${Sum}` : TrimLeadingZeros<Sum>
+    : never;
 
 // Add two hex values with 0x prefix and wrap to u256
 export type AddHex<A extends string, B extends string> =
@@ -686,64 +676,86 @@ export type SarHex<Shift extends string, Word extends string> =
     : '0x0'
   : '0x0';
 
-// Modulo operation (A % B, returns 0 if B is zero)
-// Implements repeated subtraction at type level
-type ModuloHelper<
-  A extends string,
-  B extends string,
-  Counter extends unknown[] = []
-> = Counter['length'] extends 256
-  ? A // Safety limit: prevent infinite recursion
-  : IsZeroHex<B> extends true
-    ? '0x00' // Modulo by zero returns 0
-    : HexLT<A, B> extends true
-      ? A // A < B, so A % B = A
-      : ModuloHelper<SubHex<A, B>, B, [...Counter, unknown]>;
+// Process one hex digit per step. Keep the multiples unwrapped so a divisor
+// near 2^256 cannot overflow and look smaller than the current remainder.
+type WordBody<S extends string> = TrimLeadingZeros<WrapU256<TrimHex<S>>>;
+type WordResult<S extends string> = TrimLeadingZeros<S> extends infer D extends string
+  ? D extends '0' | '' ? '0x00' : `0x${D}`
+  : never;
+type Multiples<
+  D extends string,
+  Twice extends string = AddHexRaw<D, D>,
+  Four extends string = AddHexRaw<Twice, Twice>
+> = [AddHexRaw<Four, Four>, Four, Twice, D];
 
-export type ModHex<A extends string, B extends string> =
-  IsZeroHex<B> extends true
-    ? '0x00'
-    : ModuloHelper<NormalizeHex<A> extends '' ? '0x00' : `0x${NormalizeHex<A>}`, NormalizeHex<B> extends '' ? '0x00' : `0x${NormalizeHex<B>}`>;
+// Long division. At each digit the partial dividend is less than 16 times
+// the divisor, so four comparisons determine the next quotient digit.
+type DivideDigit<
+  Remainder extends string,
+  Factors extends string[],
+  Bits extends Bit[] = []
+> = Factors extends [infer F extends string, ...infer Rest extends string[]]
+  ? SumColumns<ReverseHex<Remainder>, ReverseHex<F>, 1> extends [1, infer Difference extends string]
+    ? DivideDigit<TrimLeadingZeros<Difference>, Rest, [...Bits, 1]>
+    : DivideDigit<Remainder, Rest, [...Bits, 0]>
+  : Bits extends [Bit, Bit, Bit, Bit] ? [BitsToDigit<Bits>, Remainder] : never;
 
-// Division operation (A / B, returns 0 if B is zero)
-// Implements repeated subtraction at type level
-type DivisionHelper<
-  A extends string,
-  B extends string,
-  Quotient extends string = '0x00',
-  Counter extends unknown[] = []
-> = Counter['length'] extends 256
-  ? Quotient // Safety limit: prevent infinite recursion
-  : IsZeroHex<B> extends true
-    ? '0x00' // Division by zero returns 0
-    : HexLT<A, B> extends true
-      ? Quotient // A < B, so A / B = Quotient (final result)
-      : DivisionHelper<SubHex<A, B>, B, AddHex<Quotient, '0x01'>, [...Counter, unknown]>;
+type DivideDigits<
+  Dividend extends string,
+  Factors extends string[],
+  Quotient extends string = '',
+  Remainder extends string = '0'
+> = Dividend extends `${infer D extends HexDigit}${infer Rest}`
+  ? HexLT<`${Remainder}${D}`, Factors[3]> extends true
+    ? DivideDigits<Rest, Factors, `${Quotient}0`, `${Remainder}${D}`>
+    : DivideDigit<`${Remainder}${D}`, Factors> extends [infer Q extends HexDigit, infer R extends string]
+      ? DivideDigits<Rest, Factors, `${Quotient}${Q}`, R>
+      : never
+  : [WordResult<Quotient>, WordResult<Remainder>];
+
+type DivMod<A extends string, B extends string> =
+  B extends '0' ? ['0x00', '0x00']
+  : B extends '1' ? [WordResult<A>, '0x00']
+  : DivideDigits<A, Multiples<B>>;
 
 export type DivHex<A extends string, B extends string> =
-  IsZeroHex<B> extends true
-    ? '0x00'
-    : DivisionHelper<NormalizeHex<A> extends '' ? '0x00' : `0x${NormalizeHex<A>}`, NormalizeHex<B> extends '' ? '0x00' : `0x${NormalizeHex<B>}`>;
+  DivMod<WordBody<A>, WordBody<B>> extends [infer Q extends string, string] ? Q : never;
+export type ModHex<A extends string, B extends string> =
+  DivMod<WordBody<A>, WordBody<B>> extends [string, infer R extends string] ? R : never;
 
-// Multiplication operation (A * B)
-// Implements repeated addition at type level with optimization for smaller operands
-type MultiplicationHelper<
-  A extends string,
-  B extends string,
-  Result extends string = '0x00',
-  Counter extends unknown[] = []
-> = Counter['length'] extends 256
-  ? Result // Safety limit: prevent infinite recursion
-  : IsZeroHex<B> extends true
-    ? Result // B is 0, return accumulated result
-    : MultiplicationHelper<A, SubHex<B, '0x01'>, AddHex<Result, A>, [...Counter, unknown]>;
+// Keep each digit's partial product independent of the running value so the
+// compiler can reuse it whenever the same digit appears again.
+type MultiplyDigit<
+  Bits extends Bit[],
+  Factors extends string[],
+  Product extends string = '0'
+> = Bits extends [infer B extends Bit, ...infer Tail extends Bit[]]
+  ? Factors extends [infer F extends string, ...infer Rest extends string[]]
+    ? MultiplyDigit<Tail, Rest, B extends 1 ? AddHexRaw<Product, F> : Product>
+    : never
+  : Product;
+
+// The sum is below 31 * 2^256, so at most two high digits can overflow.
+// Avoid building a 64-element sliding window for every multiplier digit.
+type TrimProduct<S extends string> = StringLength<S> extends infer N
+  ? N extends 66 ? S extends `${infer _}${infer _}${infer Rest}` ? Rest : never
+  : N extends 65 ? S extends `${infer _}${infer Rest}` ? Rest : never
+  : S
+  : never;
+
+// Accumulate (previous product * 16) + (digit * multiplicand) modulo 2^256.
+type MultiplyDigits<
+  Multiplier extends string,
+  Factors extends string[],
+  Product extends string = '0'
+> = Multiplier extends `${infer D extends HexDigit}${infer Rest}`
+  ? MultiplyDigits<Rest, Factors, TrimProduct<AddHexRaw<`${Product}0`, MultiplyDigit<DigitBitsMap[D], Factors>>>>
+  : WordResult<Product>;
 
 export type MulHex<A extends string, B extends string> =
-  IsZeroHex<A> extends true
-    ? '0x00'
-    : IsZeroHex<B> extends true
-      ? '0x00'
-      : MultiplicationHelper<NormalizeHex<A> extends '' ? '0x00' : `0x${NormalizeHex<A>}`, NormalizeHex<B> extends '' ? '0x00' : `0x${NormalizeHex<B>}`>;
+  HexLT<A, B> extends true
+    ? MultiplyDigits<WordBody<A>, Multiples<WordBody<B>>>
+    : MultiplyDigits<WordBody<B>, Multiples<WordBody<A>>>;
 
 // Convert array length to hex string (supports 0-255)
 type LengthToHexMap = {
