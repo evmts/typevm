@@ -1,3 +1,4 @@
+import { parseDiagnostics } from './diagnostics.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
@@ -10,16 +11,7 @@ function measure() {
   const diagnostics = execFileSync(process.execPath, [
     tsc, '-p', 'bench', '--noEmit', '--extendedDiagnostics', '--pretty', 'false',
   ], { encoding: 'utf8' });
-  function metric(label) {
-    const value = Number(diagnostics.match(new RegExp(`^${label}:\\s+([0-9.]+)`, 'm'))?.[1]);
-    assert(value > 0, `Missing or invalid ${label}`);
-    return value;
-  }
-  return {
-    instantiations: metric('Instantiations'),
-    checkSeconds: metric('Check time'),
-    memoryKiB: metric('Memory used'),
-  };
+  return parseDiagnostics(diagnostics);
 }
 
 const warmup = measure();
