@@ -87,6 +87,19 @@ type Result6 = ExecuteEvm<'0x6000600020F3'>;  // PUSH1 0x00, PUSH1 0x00, SHA3, R
 // }
 ```
 
+## Benchmark type checking
+
+After `npm ci --ignore-scripts`, run `npm run bench` from the repository root.
+It launches the locked TypeScript compiler on [two bytecode workloads](bench/cases.ts).
+The types assert return values and gas costs, including exact and insufficient
+limits. A diagnostic fails the run. No bytecode executes at runtime.
+
+After one warmup, five fresh compiler processes report type instantiations,
+compiler memory and check time in seconds. The JSON includes the median and
+range. Check time excludes process startup, parsing and binding. Compare on the
+same machine with the same lockfile and compiler. The imported types also
+include the interpreter's inline assertions.
+
 ## Opcode Checklist
 
 Comprehensive list of EVM opcodes with implementation status for TypeVM. Checked items are implemented at the type level today.

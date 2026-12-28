@@ -1,5 +1,5 @@
 import type { Expect, Equal } from './type-utils';
-import type { ExecuteEvm } from './index';
+import type { Exec, ExecuteEvm } from './index';
 
 // PUSH + RETURN
 export const BC1 = '0x6001F3' as const; // PUSH1 01; RETURN
@@ -395,3 +395,14 @@ export type T_sha3_2_reason = Expect<Equal<R_SHA3_2['reason'], 'stack_underflow'
 export const BC_SHA3_3 = '0x6000600020F3' as const; // PUSH1 00; PUSH1 00; SHA3; RETURN
 export type R_SHA3_3 = ExecuteEvm<typeof BC_SHA3_3>;
 export type T_sha3_3_ok = Expect<Equal<R_SHA3_3['status'], 'ok'>>;
+
+// Zero-cost instructions fit exactly. Failed charges leave the gas count unchanged.
+type ZeroBudget = Expect<Equal<ExecuteEvm<'0x00', 0>['gasUsed'], 0>>;
+type ExactBudget = Expect<Equal<ExecuteEvm<'0x6001F3', 3>['returnData'], '0x01'>>;
+type OverBudget = Expect<Equal<ExecuteEvm<'0x6001F3', 2>['reason'], 'out_of_gas'>>;
+type Uncharged = Expect<Equal<ExecuteEvm<'0x6001F3', 2>['gasUsed'], 0>>;
+type UnionBudget = Expect<Equal<ExecuteEvm<'0x6001F3', 2 | 3>['reason'], 'out_of_gas'>>;
+type BroadBudget = Expect<Equal<ExecuteEvm<'0x6001F3', number>['reason'], 'out_of_gas'>>;
+
+type PossibleGas = Exec<['00'], [], [], {}, [], [] | [1], 0>;
+type CheckAllCharges = Expect<Equal<PossibleGas['reason'], 'out_of_gas'>>;

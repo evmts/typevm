@@ -264,12 +264,14 @@ type GasCostFor<Op extends string> =
     : 0;
 
 type Charge<GasUsed extends unknown[], Cost extends number> = [...GasUsed, ...BuildTuple<Cost>];
+// A charged tuple has an index at Limit exactly when the cost exceeds it.
+// Check each possible tuple separately, retaining SplitAt for open arrays.
+type WithinLimit<Gas extends unknown[], Limit extends number> =
+  Gas extends [] ? true
+  : number extends Gas['length'] ? SplitAt<Gas, Limit>[1] extends [] ? true : false
+  : Extract<number extends Limit ? '0' : `${Limit}`, keyof Gas> extends never ? true : false;
 type CanAfford<GasUsed extends unknown[], Cost extends number, Limit extends number> =
-  SplitAt<Charge<GasUsed, Cost>, Limit> extends [any, infer Remainder]
-    ? Remainder extends []
-      ? true
-      : false
-    : false;
+  WithinLimit<Charge<GasUsed, Cost>, Limit>;
 
 // Execution engine: consumes an array of hex bytes with stateful execution
 export type Exec<
